@@ -462,7 +462,7 @@ jobs:
         with:
           name: cocos-dump-${{ inputs.job_id }}
           path: output/
-          retention-days: 7
+          retention-days: 1
 
       - name: Delete temporary R2 input
         if: always()
@@ -473,7 +473,7 @@ jobs:
         run: |
           echo "## Cocos2d-x Analysis Complete" >> $GITHUB_STEP_SUMMARY
           echo "- **Job ID:** ${{ inputs.job_id }}" >> $GITHUB_STEP_SUMMARY
-          echo "- **Artifact:** cocos-dump-${{ inputs.job_id }} (7-day retention)" >> $GITHUB_STEP_SUMMARY
+          echo "- **Artifact:** cocos-dump-${{ inputs.job_id }} (4-hour retention; Worker cleanup)" >> $GITHUB_STEP_SUMMARY
           [ -f output/dump.cpp ] && echo "- **dump.cpp classes:** $(grep -c '^class ' output/dump.cpp 2>/dev/null || echo 0)" >> $GITHUB_STEP_SUMMARY || true
           [ -f output/symbols.txt ] && echo "- **symbols.txt lines:** $(wc -l < output/symbols.txt)" >> $GITHUB_STEP_SUMMARY || true
           [ -f output/cocos_analysis.json ] && echo "- **cocos_analysis.json:** $(du -sh output/cocos_analysis.json | cut -f1)" >> $GITHUB_STEP_SUMMARY || true

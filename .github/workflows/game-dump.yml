@@ -351,7 +351,7 @@ jobs:
           path: |
             dump_out/**
             !dump_out/DummyDlls/**
-          retention-days: 7
+          retention-days: 1
       - name: Delete input asset
         if: always()
         uses: Matrixzat/Taurus-Shield/.github/actions/r2-cleanup@main
@@ -363,6 +363,6 @@ jobs:
           echo "## Game Dump Complete ✅" >> $GITHUB_STEP_SUMMARY
           echo "- **Job ID:** ${{ inputs.job_id }}" >> $GITHUB_STEP_SUMMARY
           echo "- **Il2CppDumper:** ${{ steps.il2cpp_ver.outputs.tag }} (cache hit: ${{ steps.cache_dumper.outputs.cache-hit }})" >> $GITHUB_STEP_SUMMARY
-          echo "- **Artifact:** game-dump-${{ inputs.job_id }} (7-day retention)" >> $GITHUB_STEP_SUMMARY
+          echo "- **Artifact:** game-dump-${{ inputs.job_id }} (4-hour retention; Worker cleanup)" >> $GITHUB_STEP_SUMMARY
           [ -f offsets.json ] && echo "- **offsets.json size:** $(du -sh offsets.json | cut -f1)" >> $GITHUB_STEP_SUMMARY || true
           echo "- **dump_out files:** $(ls dump_out/ 2>/dev/null | tr '\n' ' ' || echo empty)" >> $GITHUB_STEP_SUMMARY
