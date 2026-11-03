@@ -80,60 +80,60 @@ jobs:
           dotnet-version: '8.0.x'
 
       # ── Il2CppDumper cache ────────────────────────────────────────────────
-      # Check the latest release tag ONCE and use it as the cache key.
-      # Cache hit  → skip the 28 MB download entirely (saves ~15 s per run).
-      # Cache miss → download, extract, chmod, then cache for next run.
-      # The cache is invalidated automatically when a new release is tagged.
-      - name: Get Il2CppDumper version
+      # The AndnixSH fork currently publishes Windows-only assets. Use
+      # Perfare's cross-platform .NET build and cache it by its release tag.
+      - name: Get Il2CppDumper release
         id: il2cpp_ver
         run: |
-          TAG=$(curl -s https://api.github.com/repos/AndnixSH/Il2CppDumper/releases/latest \
-            | python3 -c "import sys,json; print(json.load(sys.stdin).get('tag_name',''))" 2>/dev/null || true)
-          if [ -z "$TAG" ]; then
-            TAG=$(curl -s "https://api.github.com/repos/AndnixSH/Il2CppDumper/releases?per_page=5" \
-              | python3 -c "import sys,json; r=[x for x in json.load(sys.stdin) if x.get('tag_name')]; print(r[0]['tag_name'] if r else '')" 2>/dev/null || true)
+          set -euo pipefail
+          RELEASE_JSON=$(curl --fail --silent --show-error --location \
+            https://api.github.com/repos/Perfare/Il2CppDumper/releases/latest)
+          TAG=$(jq -r '.tag_name // empty' <<< "$RELEASE_JSON")
+          URL=$(jq -r \
+            '[.assets[]? | select(.name | startswith("Il2CppDumper-net6-v") and endswith(".zip")) | .browser_download_url][0] // empty' \
+            <<< "$RELEASE_JSON")
+          if [ -z "$TAG" ] || [ -z "$URL" ]; then
+            echo "::error::Latest Perfare release has no cross-platform .NET 6 ZIP asset."
+            exit 1
           fi
-          if [ -z "$TAG" ]; then
-            TAG="v6.1.0"
-            echo "WARNING: Using fallback tag $TAG"
-          fi
-          echo "tag=$TAG" >> $GITHUB_OUTPUT
-          echo "Il2CppDumper latest: $TAG"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+          echo "Il2CppDumper release: $TAG"
 
       - name: Restore Il2CppDumper cache
         id: cache_dumper
         uses: actions/cache@v4
         with:
           path: Il2CppDumper
-          key: il2cppdumper-linux-x64-${{ steps.il2cpp_ver.outputs.tag }}
+          key: il2cppdumper-net6-${{ steps.il2cpp_ver.outputs.tag }}
 
       - name: Download Il2CppDumper
         if: steps.cache_dumper.outputs.cache-hit != 'true'
+        env:
+          DUMPER_URL: ${{ steps.il2cpp_ver.outputs.url }}
         run: |
-          LATEST=$(curl -s https://api.github.com/repos/AndnixSH/Il2CppDumper/releases/latest \
-            | python3 -c "import sys,json; assets=[a['browser_download_url'] for a in json.load(sys.stdin)['assets'] if 'linux-x64' in a['name']]; print(assets[0])")
-          echo "Downloading: $LATEST"
-          curl -L "$LATEST" -o Il2CppDumper.zip
+          set -euo pipefail
+          echo "Downloading official cross-platform .NET build"
+          curl --fail --silent --show-error --location --retry 3 --retry-delay 2 \
+            "$DUMPER_URL" -o Il2CppDumper.zip
           unzip -q Il2CppDumper.zip -d Il2CppDumper
-          chmod +x Il2CppDumper/Il2CppDumper 2>/dev/null || chmod +x Il2CppDumper/* 2>/dev/null || true
-          echo "=== Cached files ==="
-          ls -la Il2CppDumper/
+          test -s Il2CppDumper/Il2CppDumper.dll
+          echo "Downloaded Il2CppDumper.dll"
 
-      - name: Ensure Il2CppDumper is executable
+      - name: Verify Il2CppDumper runtime
         run: |
-          chmod +x Il2CppDumper/Il2CppDumper 2>/dev/null || chmod +x Il2CppDumper/* 2>/dev/null || true
-          echo "=== Il2CppDumper files ==="
-          ls -la Il2CppDumper/
+          test -s Il2CppDumper/Il2CppDumper.dll
+          dotnet --version
 
       - name: Run Il2CppDumper
+        env:
+          DOTNET_ROLL_FORWARD: Major
         run: |
           mkdir -p dump_out
-          EXE=$(find Il2CppDumper -maxdepth 1 -type f -name "Il2CppDumper" | head -1)
-          if [ -z "$EXE" ]; then
-            EXE=$(find Il2CppDumper -maxdepth 1 -type f ! -name "*.dll" ! -name "*.so" ! -name "*.json" | head -1)
-          fi
-          echo "Running: $EXE"
-          "$EXE" il2cpp/libil2cpp.so il2cpp/global-metadata.dat dump_out/ 2>&1 | tee dumper_output.txt || true
+          echo "Running Il2CppDumper ${{ steps.il2cpp_ver.outputs.tag }} with .NET major roll-forward"
+          dotnet Il2CppDumper/Il2CppDumper.dll \
+            il2cpp/libil2cpp.so il2cpp/global-metadata.dat dump_out/ \
+            2>&1 | tee dumper_output.txt || true
           echo "=== dump_out contents ==="
           ls -la dump_out/ 2>/dev/null || echo "(empty)"
 
