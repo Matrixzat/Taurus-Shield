@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       asset_id:
-        description: 'GitHub release asset ID of the build ZIP (webapk.conf + icon.png + optional custom_splash.json)'
+        description: 'R2 input ID returned by the Taurus Shield Worker'
         required: true
       job_id:
         description: 'Job correlation ID for artifact naming'
@@ -18,6 +18,7 @@ jobs:
     permissions:
       contents: write
 
+      id-token: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -26,19 +27,17 @@ jobs:
             website-to-apk
           sparse-checkout-cone-mode: false
 
-      - name: Download build ZIP from release
-        run: |
-          curl -fL \
-            -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
-            -H "Accept: application/octet-stream" \
-            "https://api.github.com/repos/${{ github.repository }}/releases/assets/${{ github.event.inputs.asset_id }}" \
-            -o build_input.zip
-          echo "Downloaded: $(ls -lh build_input.zip)"
-          curl -fsSL -X DELETE \
-            -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
-            "https://api.github.com/repos/${{ github.repository }}/releases/assets/${{ github.event.inputs.asset_id }}" || true
-          echo "Asset deleted after download"
+      - name: Download input from R2
+        uses: Matrixzat/Taurus-Shield/.github/actions/r2-download@main
+        with:
+          input-id: ${{ github.event.inputs.asset_id }}
+          output-path: build_input.zip
 
+      - name: Delete temporary R2 input
+        if: always()
+        uses: Matrixzat/Taurus-Shield/.github/actions/r2-cleanup@main
+        with:
+          input-id: ${{ github.event.inputs.asset_id }}
       - name: Prepare build workspace
         run: |
           cp -r website-to-apk ./build_project

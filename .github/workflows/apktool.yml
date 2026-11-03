@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       asset_id:
-        description: 'Release asset ID of the uploaded file'
+        description: 'R2 input ID returned by the Taurus Shield Worker'
         required: true
       job_id:
         description: 'Unique job ID for artifact naming'
@@ -25,27 +25,26 @@ jobs:
     permissions:
       contents: write
 
+      id-token: write
     steps:
-      - name: Download uploaded file
-        run: |
-          echo "Mode: ${{ inputs.mode }}"
-          EXT=$([[ "${{ inputs.mode }}" == "decompile" ]] && echo "apk" || echo "zip")
-          curl -fL \
-            -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
-            -H "Accept: application/octet-stream" \
-            "https://api.github.com/repos/${{ github.repository }}/releases/assets/${{ inputs.asset_id }}" \
-            -o "input.$EXT"
-          echo "Downloaded: $(ls -lh input.$EXT)"
+      - name: Download input from R2
+        uses: Matrixzat/Taurus-Shield/.github/actions/r2-download@main
+        with:
+          input-id: ${{ inputs.asset_id }}
+          output-path: ${{ inputs.mode == 'decompile' && 'input.apk' || 'input.zip' }}
 
-      - name: Delete uploaded asset from release
+      - name: Set input file extension
+        run: |
+          if [[ "${{ inputs.mode }}" == "decompile" ]]; then
+            echo "EXT=apk" >> "$GITHUB_ENV"
+          else
+            echo "EXT=zip" >> "$GITHUB_ENV"
+          fi
+      - name: Delete temporary R2 input
         if: always()
-        run: |
-          curl -s -X DELETE \
-            -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
-            "https://api.github.com/repos/${{ github.repository }}/releases/assets/${{ inputs.asset_id }}" || true
-          echo "Upload slot cleaned up"
-          echo "EXT=$EXT" >> $GITHUB_ENV
-
+        uses: Matrixzat/Taurus-Shield/.github/actions/r2-cleanup@main
+        with:
+          input-id: ${{ inputs.asset_id }}
       - name: Install Java and tools
         run: |
           sudo apt-get update -qq

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       asset_id:
-        description: 'GitHub release asset ID containing the APK'
+        description: 'R2 input ID returned by the Taurus Shield Worker'
         required: true
       job_id:
         description: 'Job identifier for artifact naming'
@@ -24,6 +24,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
 
+    permissions:
+      id-token: write
+
     steps:
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -31,15 +34,11 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Download input APK from release
-        run: |
-          curl -fsSL \
-            -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
-            -H "Accept: application/octet-stream" \
-            "https://api.github.com/repos/${{ github.repository }}/releases/assets/${{ inputs.asset_id }}" \
-            -o input.apk
-          echo "Input size: $(du -sh input.apk)"
-
+      - name: Download input from R2
+        uses: Matrixzat/Taurus-Shield/.github/actions/r2-download@main
+        with:
+          input-id: ${{ inputs.asset_id }}
+          output-path: input.apk
       - name: Download APKTool
         run: |
           curl -fsSL \
@@ -104,13 +103,11 @@ jobs:
         if: inputs.sign_apk != 'true'
         run: mv output/patched.apk output/out.apk
 
-      - name: Delete input asset from release
+      - name: Delete temporary R2 input
         if: always()
-        run: |
-          curl -fsSL -X DELETE \
-            -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
-            "https://api.github.com/repos/${{ github.repository }}/releases/assets/${{ inputs.asset_id }}" || true
-
+        uses: Matrixzat/Taurus-Shield/.github/actions/r2-cleanup@main
+        with:
+          input-id: ${{ inputs.asset_id }}
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:

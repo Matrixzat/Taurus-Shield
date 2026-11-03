@@ -1,0 +1,37 @@
+name: Delete Taurus job input from R2
+description: Removes a temporary input object after the workflow finishes.
+inputs:
+  input-id:
+    description: R2 input identifier returned by the Taurus Shield Worker.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Delete input
+      shell: bash
+      env:
+        INPUT_ID: ${{ inputs.input-id }}
+      run: |
+        set -uo pipefail
+        if [[ ! "$INPUT_ID" =~ ^[0-9]{10,17}$ ]]; then
+          echo "::warning::Invalid R2 input ID; the 24-hour cleanup will remove any orphan."
+          exit 0
+        fi
+        if [[ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" || -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]]; then
+          echo "::warning::GitHub OIDC is unavailable; the 24-hour cleanup will remove the input."
+          exit 0
+        fi
+        token_url="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=taurus-shield-r2"
+        if ! oidc_token="$(curl --fail --silent --show-error \
+          -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+          "$token_url" | jq -er '.value')"; then
+          echo "::warning::Could not obtain a GitHub OIDC token; the 24-hour cleanup will remove the input."
+          exit 0
+        fi
+        echo "::add-mask::$oidc_token"
+        if ! curl --fail --silent --show-error \
+          -X DELETE \
+          -H "Authorization: Bearer ${oidc_token}" \
+          "https://taurus-shield.matrixzat99.workers.dev/workflow-input?id=${INPUT_ID}"; then
+          echo "::warning::Could not delete the R2 input now; the 24-hour cleanup will remove it."
+        fi

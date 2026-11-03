@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       asset_id:
-        description: 'Release asset ID of the uploaded APK'
+        description: 'R2 input ID returned by the Taurus Shield Worker'
         required: true
       job_id:
         description: 'Unique job ID for artifact naming'
@@ -22,23 +22,18 @@ jobs:
     permissions:
       contents: write
 
+      id-token: write
     steps:
-      - name: Download uploaded APK
-        run: |
-          curl -fL \
-            -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
-            -H "Accept: application/octet-stream" \
-            "https://api.github.com/repos/${{ github.repository }}/releases/assets/${{ inputs.asset_id }}" \
-            -o input.apk
-          ls -lh input.apk
-
-      - name: Delete uploaded asset from release
+      - name: Download input from R2
+        uses: Matrixzat/Taurus-Shield/.github/actions/r2-download@main
+        with:
+          input-id: ${{ inputs.asset_id }}
+          output-path: input.apk
+      - name: Delete temporary R2 input
         if: always()
-        run: |
-          curl -s -X DELETE \
-            -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
-            "https://api.github.com/repos/${{ github.repository }}/releases/assets/${{ inputs.asset_id }}" || true
-
+        uses: Matrixzat/Taurus-Shield/.github/actions/r2-cleanup@main
+        with:
+          input-id: ${{ inputs.asset_id }}
       - name: Install tools
         run: |
           pip3 install reflutter --quiet

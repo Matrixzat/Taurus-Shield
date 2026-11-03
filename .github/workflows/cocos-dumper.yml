@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       asset_id:
-        description: 'Release asset ID of the slim ZIP (from analyze-queue release)'
+        description: 'R2 input ID returned by the Taurus Shield Worker'
         required: true
       job_id:
         description: 'Tracking ID — used to name the output artifact'
@@ -17,16 +17,13 @@ jobs:
     permissions:
       contents: write
 
+      id-token: write
     steps:
-      - name: Download input file
-        run: |
-          curl -L \
-            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
-            -H "Accept: application/octet-stream" \
-            "https://api.github.com/repos/${{ github.repository }}/releases/assets/${{ inputs.asset_id }}" \
-            -o input.zip
-          echo "Downloaded: $(du -sh input.zip)"
-
+      - name: Download input from R2
+        uses: Matrixzat/Taurus-Shield/.github/actions/r2-download@main
+        with:
+          input-id: ${{ inputs.asset_id }}
+          output-path: input.zip
       - name: Extract slim ZIP
         run: |
           python3 - <<'EOF'
@@ -467,14 +464,11 @@ jobs:
           path: output/
           retention-days: 7
 
-      - name: Delete input asset
-        if: success() || failure()
-        run: |
-          curl -s -L -X DELETE \
-            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
-            "https://api.github.com/repos/${{ github.repository }}/releases/assets/${{ inputs.asset_id }}" || true
-          echo "Input asset deleted"
-
+      - name: Delete temporary R2 input
+        if: always()
+        uses: Matrixzat/Taurus-Shield/.github/actions/r2-cleanup@main
+        with:
+          input-id: ${{ inputs.asset_id }}
       - name: Summary
         run: |
           echo "## Cocos2d-x Analysis Complete" >> $GITHUB_STEP_SUMMARY

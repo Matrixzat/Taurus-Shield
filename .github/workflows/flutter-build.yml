@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       asset_id:
-        description: 'GitHub release asset ID of the uploaded project ZIP'
+        description: 'R2 input ID returned by the Taurus Shield Worker'
         required: true
       job_id:
         description: 'Job correlation ID for artifact naming'
@@ -18,24 +18,26 @@ jobs:
     permissions:
       contents: write
 
+      id-token: write
     steps:
-      - name: Download project ZIP from release
+      - name: Download input from R2
+        uses: Matrixzat/Taurus-Shield/.github/actions/r2-download@main
+        with:
+          input-id: ${{ inputs.asset_id }}
+          output-path: project.zip
+
+      - name: Extract project ZIP
         run: |
-          curl -L \
-            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
-            -H "Accept: application/octet-stream" \
-            "https://api.github.com/repos/${{ github.repository }}/releases/assets/${{ inputs.asset_id }}" \
-            -o project.zip
-          echo "Downloaded: $(ls -lh project.zip)"
           unzip -q project.zip -d project/
-          curl -sSL -X DELETE \
-            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
-            "https://api.github.com/repos/${{ github.repository }}/releases/assets/${{ inputs.asset_id }}" || true
-          echo "Asset deleted"
           rm -f project.zip
           echo "Contents:"
           ls project/
 
+      - name: Delete temporary R2 input
+        if: always()
+        uses: Matrixzat/Taurus-Shield/.github/actions/r2-cleanup@main
+        with:
+          input-id: ${{ inputs.asset_id }}
       - name: Locate Flutter project root
         id: locate
         run: |

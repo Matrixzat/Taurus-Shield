@@ -1,0 +1,31 @@
+name: Download Taurus job input from R2
+description: Authenticates this GitHub Actions workflow with OIDC and downloads its temporary input.
+inputs:
+  input-id:
+    description: R2 input identifier returned by the Taurus Shield Worker.
+    required: true
+  output-path:
+    description: Local filename for the downloaded input.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Download input
+      shell: bash
+      env:
+        INPUT_ID: ${{ inputs.input-id }}
+        OUTPUT_PATH: ${{ inputs.output-path }}
+      run: |
+        set -euo pipefail
+        [[ "$INPUT_ID" =~ ^[0-9]{10,17}$ ]] || { echo "Invalid R2 input ID" >&2; exit 1; }
+        [[ "$OUTPUT_PATH" != *".."* && "$OUTPUT_PATH" != /* ]] || { echo "Invalid output path" >&2; exit 1; }
+        token_url="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=taurus-shield-r2"
+        oidc_token="$(curl --fail --silent --show-error \
+          -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+          "$token_url" | jq -er '.value')"
+        echo "::add-mask::$oidc_token"
+        curl --fail --silent --show-error --location \
+          -H "Authorization: Bearer ${oidc_token}" \
+          "https://taurus-shield.matrixzat99.workers.dev/workflow-input?id=${INPUT_ID}" \
+          --output "$OUTPUT_PATH"
+        echo "Downloaded R2 input: $(du -sh "$OUTPUT_PATH" | cut -f1)"

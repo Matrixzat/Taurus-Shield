@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       asset_id:
-        description: 'Release asset ID of the game APK (from analyze-queue release)'
+        description: 'R2 input ID returned by the Taurus Shield Worker'
         required: true
       job_id:
         description: 'Tracking ID — used to name the output artifact'
@@ -16,16 +16,14 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write
+      id-token: write
 
     steps:
       - name: Download input file
-        run: |
-          curl -L \
-            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
-            -H "Accept: application/octet-stream" \
-            "https://api.github.com/repos/${{ github.repository }}/releases/assets/${{ inputs.asset_id }}" \
-            -o input.bin
-          echo "Downloaded: $(du -sh input.bin)"
+        uses: Matrixzat/Taurus-Shield/.github/actions/r2-download@main
+        with:
+          input-id: ${{ inputs.asset_id }}
+          output-path: input.bin
 
       - name: Extract IL2CPP files
         run: |
@@ -355,11 +353,10 @@ jobs:
             !dump_out/DummyDlls/**
           retention-days: 7
       - name: Delete input asset
-        run: |
-          curl -s -L -X DELETE \
-            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
-            "https://api.github.com/repos/${{ github.repository }}/releases/assets/${{ inputs.asset_id }}"
-          echo "Input asset deleted"
+        if: always()
+        uses: Matrixzat/Taurus-Shield/.github/actions/r2-cleanup@main
+        with:
+          input-id: ${{ inputs.asset_id }}
 
       - name: Summary
         run: |

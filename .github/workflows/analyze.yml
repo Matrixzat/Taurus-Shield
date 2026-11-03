@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       asset_id:
-        description: 'Release asset ID of the uploaded arm64-v8a.zip'
+        description: 'R2 input ID returned by the Taurus Shield Worker'
         required: true
       job_id:
         description: 'Unique job ID for artifact naming'
@@ -17,28 +17,23 @@ jobs:
     permissions:
       contents: write
 
+      id-token: write
     steps:
       - name: Checkout Taurus integration
         uses: actions/checkout@v4
         with:
           persist-credentials: false
 
-      - name: Download uploaded ZIP
-        run: |
-          curl -fL \
-            -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
-            -H "Accept: application/octet-stream" \
-            "https://api.github.com/repos/${{ github.repository }}/releases/assets/${{ inputs.asset_id }}" \
-            -o input.zip
-          ls -lh input.zip
-
-      - name: Delete uploaded asset from release
+      - name: Download input from R2
+        uses: Matrixzat/Taurus-Shield/.github/actions/r2-download@main
+        with:
+          input-id: ${{ inputs.asset_id }}
+          output-path: input.zip
+      - name: Delete temporary R2 input
         if: always()
-        run: |
-          curl -s -X DELETE \
-            -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
-            "https://api.github.com/repos/${{ github.repository }}/releases/assets/${{ inputs.asset_id }}" || true
-
+        uses: Matrixzat/Taurus-Shield/.github/actions/r2-cleanup@main
+        with:
+          input-id: ${{ inputs.asset_id }}
       - name: Extract libapp.so
         run: |
           mkdir -p extracted

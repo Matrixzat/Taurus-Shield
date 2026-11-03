@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       asset_id:
-        description: 'GitHub release asset ID containing the APK'
+        description: 'R2 input ID returned by the Taurus Shield Worker'
         required: true
       job_id:
         description: 'Job identifier for artifact naming'
@@ -22,6 +22,7 @@ jobs:
     permissions:
       contents: write
 
+      id-token: write
     steps:
       - name: Install system tools
         run: |
@@ -29,22 +30,16 @@ jobs:
           sudo apt-get install -y openjdk-17-jdk zipalign apksigner wget unzip 2>/dev/null
           echo "java: $(java -version 2>&1 | head -1)"
 
-      - name: Download input APK from release
-        run: |
-          curl -fsSL \
-            -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
-            -H "Accept: application/octet-stream" \
-            "https://api.github.com/repos/${{ github.repository }}/releases/assets/${{ inputs.asset_id }}" \
-            -o input.apk
-          echo "Input size: $(du -sh input.apk)"
-
-      - name: Delete input asset from release
+      - name: Download input from R2
+        uses: Matrixzat/Taurus-Shield/.github/actions/r2-download@main
+        with:
+          input-id: ${{ inputs.asset_id }}
+          output-path: input.apk
+      - name: Delete temporary R2 input
         if: always()
-        run: |
-          curl -s -X DELETE \
-            -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
-            "https://api.github.com/repos/${{ github.repository }}/releases/assets/${{ inputs.asset_id }}" || true
-
+        uses: Matrixzat/Taurus-Shield/.github/actions/r2-cleanup@main
+        with:
+          input-id: ${{ inputs.asset_id }}
       - name: Download APKTool + baksmali
         run: |
           echo "Fetching latest APKTool release..."
