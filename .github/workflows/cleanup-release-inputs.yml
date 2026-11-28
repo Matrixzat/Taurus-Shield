@@ -1,0 +1,58 @@
+name: Clean expired release inputs
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/cleanup-release-inputs.yml'
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cleanup-release-inputs
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Delete expired inputs from analyze-queue
+        shell: bash
+        run: |
+          repo="repos/$GITHUB_REPOSITORY"
+          release_id=$(gh api "$repo/releases/tags/analyze-queue" --jq '.id')
+          cutoff=$(date -u -d '24 hours ago' +%s)
+          expired=$(mktemp)
+          trap 'rm -f "$expired"' EXIT
+
+          # Snapshot all pages before deleting so pagination cannot skip entries.
+          gh api --paginate "$repo/releases/$release_id/assets?per_page=100" |
+            jq -r --argjson cutoff "$cutoff" '
+              .[]
+              | select(.name | test("^(input_mod_[0-9]{10,17}\\.(apk|zip)|job_[0-9]{10,17}\\.zip)$"))
+              | select((.created_at | fromdateiso8601) < $cutoff)
+              | .id
+            ' > "$expired"
+
+          count=$(wc -l < "$expired")
+          echo "Found $count expired temporary inputs."
+          deleted=0
+          while IFS= read -r asset_id; do
+            if gh api --method DELETE "$repo/releases/assets/$asset_id" --silent; then
+              deleted=$((deleted + 1))
+            elif gh api "$repo/releases/assets/$asset_id" --silent 2>&1 | grep -q 'HTTP 404'; then
+              echo "Asset $asset_id has already been removed."
+            else
+              echo "::error::Could not delete release asset $asset_id. Removed $deleted before the error."
+              exit 1
+            fi
+            sleep 1
+          done < "$expired"
+          echo "Deleted $deleted expired temporary inputs."
