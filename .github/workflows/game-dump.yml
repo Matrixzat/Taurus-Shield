@@ -79,33 +79,47 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
-      # ── Il2CppDumper cache ────────────────────────────────────────────────
-      # The AndnixSH fork currently publishes Windows-only assets. Use
-      # Perfare's cross-platform .NET build and cache it by its release tag.
+      # Resolve the maintained portable .NET 8 release at job time.
+      # Version 39 needs compact metadata indices, not just a raised version limit.
+      - name: Identify IL2CPP metadata
+        run: |
+          python3 - <<'PY'
+          import struct
+          with open("il2cpp/global-metadata.dat", "rb") as f:
+              header = f.read(8)
+          if len(header) != 8:
+              raise SystemExit("Metadata header is truncated")
+          magic, version = struct.unpack("<II", header)
+          if magic != 0xFAB11BAF:
+              raise SystemExit("Invalid IL2CPP metadata magic")
+          print(f"IL2CPP metadata version: {version}")
+          PY
+
       - name: Get Il2CppDumper release
         id: il2cpp_ver
         run: |
           set -euo pipefail
-          RELEASE_JSON=$(curl --fail --silent --show-error --location \
-            https://api.github.com/repos/Perfare/Il2CppDumper/releases/latest)
-          TAG=$(jq -r '.tag_name // empty' <<< "$RELEASE_JSON")
-          URL=$(jq -r \
-            '[.assets[]? | select(.name | startswith("Il2CppDumper-net6-v") and endswith(".zip")) | .browser_download_url][0] // empty' \
-            <<< "$RELEASE_JSON")
-          if [ -z "$TAG" ] || [ -z "$URL" ]; then
-            echo "::error::Latest Perfare release has no cross-platform .NET 6 ZIP asset."
-            exit 1
-          fi
+          RELEASE_JSON=$(curl --fail --silent --show-error --location --retry 3 \
+            https://api.github.com/repos/XiaoNetwork-Astral/Il2CppDumper-Pro/releases/latest)
+          TAG=$(jq -er '.tag_name' <<< "$RELEASE_JSON")
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Unexpected release tag"; exit 1; }
+          ASSET=$(jq -ce --arg name "Il2CppDumper-net8-$TAG.zip" \
+            '[.assets[] | select(.name == $name)] | if length == 1 then .[0] else error("Missing portable .NET 8 release") end' <<< "$RELEASE_JSON")
+          URL=$(jq -er '.browser_download_url' <<< "$ASSET")
+          DIGEST=$(jq -er '.digest' <<< "$ASSET")
+          [[ "$URL" == "https://github.com/XiaoNetwork-Astral/Il2CppDumper-Pro/releases/download/$TAG/Il2CppDumper-net8-$TAG.zip" ]]
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::Release asset lacks a SHA-256 digest"; exit 1; }
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "url=$URL" >> "$GITHUB_OUTPUT"
-          echo "Il2CppDumper release: $TAG"
+          echo "sha256=${DIGEST#sha256:}" >> "$GITHUB_OUTPUT"
+          echo "Il2CppDumper-Pro release: $TAG"
 
       - name: Restore Il2CppDumper cache
         id: cache_dumper
         uses: actions/cache@v4
         with:
-          path: Il2CppDumper
-          key: il2cppdumper-net6-${{ steps.il2cpp_ver.outputs.tag }}
+          path: Il2CppDumper.zip
+          key: il2cppdumper-pro-net8-${{ steps.il2cpp_ver.outputs.tag }}-${{ steps.il2cpp_ver.outputs.sha256 }}
 
       - name: Download Il2CppDumper
         if: steps.cache_dumper.outputs.cache-hit != 'true'
@@ -113,29 +127,37 @@ jobs:
           DUMPER_URL: ${{ steps.il2cpp_ver.outputs.url }}
         run: |
           set -euo pipefail
-          echo "Downloading official cross-platform .NET build"
           curl --fail --silent --show-error --location --retry 3 --retry-delay 2 \
             "$DUMPER_URL" -o Il2CppDumper.zip
-          unzip -q Il2CppDumper.zip -d Il2CppDumper
-          test -s Il2CppDumper/Il2CppDumper.dll
-          echo "Downloaded Il2CppDumper.dll"
 
       - name: Verify Il2CppDumper runtime
+        env:
+          DUMPER_SHA256: ${{ steps.il2cpp_ver.outputs.sha256 }}
         run: |
+          set -euo pipefail
+          printf '%s  Il2CppDumper.zip\n' "$DUMPER_SHA256" | sha256sum -c -
+          unzip -q Il2CppDumper.zip -d Il2CppDumper
           test -s Il2CppDumper/Il2CppDumper.dll
           dotnet --version
 
       - name: Run Il2CppDumper
         env:
-          DOTNET_ROLL_FORWARD: Major
+          DUMPER_TAG: ${{ steps.il2cpp_ver.outputs.tag }}
         run: |
           mkdir -p dump_out
-          echo "Running Il2CppDumper ${{ steps.il2cpp_ver.outputs.tag }} with .NET major roll-forward"
+          echo "Running Il2CppDumper-Pro $DUMPER_TAG"
+          set +e
           dotnet Il2CppDumper/Il2CppDumper.dll \
             il2cpp/libil2cpp.so il2cpp/global-metadata.dat dump_out/ \
-            2>&1 | tee dumper_output.txt || true
+            </dev/null 2>&1 | tee dumper_output.txt
+          status=${PIPESTATUS[0]}
+          set -e
+          printf '%s\n' "$status" > dumper_exit_code.txt
+          if [ "$status" -ne 0 ]; then
+            echo "::warning::Il2CppDumper exited with status $status; preserving diagnostics and available outputs."
+          fi
           echo "=== dump_out contents ==="
-          ls -la dump_out/ 2>/dev/null || echo "(empty)"
+          ls -la dump_out/
 
       # ── Recover any missing script files from script.json ────────────────────
       # Il2CppDumper sometimes throws an exception after writing dump.cs /
